@@ -278,6 +278,11 @@ class TrajectoryLSTM_Relative(nn.Module):
         pred_abs = pred_rel + obs_start       # (B, pred_len, D)
         return pred_abs
 
+"""
+==================================================================
+以下がオリジナルのコード
+
+"""
 
 class MyDataset(Dataset):
     def __init__(self, df: pd.DataFrame):
@@ -308,7 +313,7 @@ def kmeans_and_learn(n_clusters: int, km_df: pd.DataFrame, learn_df: pd.DataFram
         cluster_means.append(km_df.iloc[cluster==i, 0:2].mean().to_numpy())
 
 
-    # よくわからない　ほぼコピペ
+    # 学習
     for i in range(n_clusters): 
         model = TrajectoryLSTM_Relative(input_size=2).to(device)
         opt = torch.optim.Adam(model.parameters(), lr=0.001)
@@ -329,6 +334,7 @@ def kmeans_and_learn(n_clusters: int, km_df: pd.DataFrame, learn_df: pd.DataFram
         cluster_models.append(model)
         model.eval()
 
+    # 検証
     _, test_set = setup_data(df, mode='all', obs_len=20, pred_len=30, max_samples=10000)
     test_loader = DataLoader(test_set, batch_size=1, shuffle=False, drop_last=False)
     ade_lstm, fde_lstm = 0.0, 0.0
@@ -338,15 +344,13 @@ def kmeans_and_learn(n_clusters: int, km_df: pd.DataFrame, learn_df: pd.DataFram
             obs = batch["obs"].to(device)
             fut = batch["fut"].to(device)
 
-            # 平均が一番近いクラスタのモデルを使用
+            # クラスタの平均が一番近いモデルを使用
             move = obs[0][19] - obs[0][0]
-            min_distance = np.inf
             min_index = 0
-            for i in range(n_clusters):
+            for i in range(1, n_clusters):
                 d = math.sqrt((move[0] - cluster_means[i][0]) ** 2 + (move[1] - cluster_means[i][1]) ** 2)
-                if d < min_distance:
+                if d < cluster_means[min_index]:
                     min_index = i
-                    min_distance = d
             pred_abs = cluster_models[min_index](obs)
             ade_lstm += ade(pred_abs, fut).item() * obs.size(0)
             fde_lstm += fde(pred_abs, fut).item() * obs.size(0)
@@ -374,10 +378,13 @@ for s in train_set:
 
     
 ndf = pd.concat(new_dataset)
-#. rid index frame x    y
-#. 0   0     0     ...  ...
-#. 1.  0.    1     ...  ...
-#. 2.  0.    2.    ...  ...
+"""
+    rid index frame x    y
+    0   0     0     ...  ...
+    1   0     1     ...  ...
+    2   0     2     ...  ...
+"""
+
 
 ndf_groupby = ndf.groupby('index')
 km_df = pd.DataFrame()
@@ -389,6 +396,16 @@ learn_df = pd.DataFrame()
 ndf = ndf.set_index(['index', 'frame'])
 learn_df = ndf[['x', 'y']].unstack()
 learn_df = learn_df.swaplevel(0, 1, axis=1)
+"""
+           frame
+           0       1       
+           x   y   x   y   
+    index 
+    0      ... ... ... ...
+    1      ... ... ... ...
+    2      ... ... ... ...
+"""
+
 
 n_clusters_to_execute = [2, 3, 5, 10, 20, 30, 50]
 for n in n_clusters_to_execute:
